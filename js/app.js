@@ -8,6 +8,7 @@
   const isPdfDownloadAllowed = () => Date.now() >= PDF_DOWNLOAD_UNLOCK_MS;
   const PDF_LOCK_ALERT_MSG =
     "🔒 PDF 파일 다운로드는 2027년 1월 1일부터 가능합니다.\n2026년 12월 31일까지는 웹 보안 뷰어에서 무료로 열람만 가능합니다.";
+  const STREAM_SHOWCASE_PDF_ENDPOINT = "https://us-central1-dmdg-live.cloudfunctions.net/streamShowcasePdf";
 
   let manifest = null;
   let activeTrackId = "adv_cohort_2";
@@ -590,7 +591,8 @@
       const zoomLabelEl = shell.querySelector("[data-pdf-zoom-label]");
 
       const renderFallbackIframe = () => {
-        shell.outerHTML = `<iframe class="viewer-frame" src="${esc(fallbackUrl)}" title="${esc(pdfTitle)}"></iframe>`;
+        pagesEl.innerHTML = `<div class="pdf-loading-note">⚠️ 보안 PDF 뷰어를 불러오는 중 오류가 발생했습니다. 페이지를 새로고침 후 다시 시도해 주세요.</div>`;
+        if (statusEl) statusEl.textContent = "⚠️ 보안 PDF 로드 오류";
       };
 
       if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== "function") {
@@ -710,10 +712,25 @@
         drawAllPages().catch(() => {});
       });
 
-      const loadingTask = window.pdfjsLib.getDocument({ url: pdfUrl });
-      loadingTask.promise
-        .then((pdfDoc) => {
+      let relPdfPath = decodeURIComponent(pdfUrl).replace(/^(\.\.\/)+/, "").replace(/^\.\//, "").replace(/^\/+/, "");
+      if (relPdfPath.includes("?")) relPdfPath = relPdfPath.split("?")[0];
+      if (relPdfPath.includes("#")) relPdfPath = relPdfPath.split("#")[0];
+
+      fetch(`${STREAM_SHOWCASE_PDF_ENDPOINT}?path=${encodeURIComponent(relPdfPath)}`, {
+        method: "GET",
+        headers: { "X-DMDG-Viewer": "showcase-pdfjs" },
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then((buf) => {
           if (myToken !== pdfRenderToken) return;
+          const loadingTask = window.pdfjsLib.getDocument({ data: buf });
+          return loadingTask.promise;
+        })
+        .then((pdfDoc) => {
+          if (!pdfDoc || myToken !== pdfRenderToken) return;
           loadedPdf = pdfDoc;
           return drawAllPages();
         })
