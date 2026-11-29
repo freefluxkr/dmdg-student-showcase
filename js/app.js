@@ -4,6 +4,10 @@
   const SHOW_SCORES = Boolean(MODE.showScores);
   const ALLOW_DOWNLOAD = Boolean(MODE.allowDownload);
   const ASSET_BASE = String(MODE.assetBase || ".").replace(/\/$/, "");
+  const PDF_DOWNLOAD_UNLOCK_MS = Date.parse("2027-01-01T00:00:00+09:00");
+  const isPdfDownloadAllowed = () => Date.now() >= PDF_DOWNLOAD_UNLOCK_MS;
+  const PDF_LOCK_ALERT_MSG =
+    "🔒 PDF 파일 다운로드는 2027년 1월 1일부터 가능합니다.\n2026년 12월 31일까지는 웹 보안 뷰어에서 무료로 열람만 가능합니다.";
 
   let manifest = null;
   let activeTrackId = "adv_cohort_2";
@@ -57,7 +61,7 @@
 
   function pdfEmbedUrl(u) {
     const base = encodeUrlPath(u);
-    return ALLOW_DOWNLOAD ? base : `${base}#toolbar=0&navpanes=0`;
+    return (ALLOW_DOWNLOAD && isPdfDownloadAllowed()) ? base : `${base}#toolbar=0&navpanes=0`;
   }
 
   function getTrack(trackId) {
@@ -504,12 +508,14 @@
       : "";
     const newTabUrl = encodeUrlPath(file.previewUrl || file.downloadUrl);
 
-    const actionButtons = ALLOW_DOWNLOAD
+    const isPdf = String(file.ext || "").toLowerCase() === "pdf";
+    const canDownloadThis = ALLOW_DOWNLOAD && (!isPdf || isPdfDownloadAllowed());
+    const actionButtons = canDownloadThis
       ? `${extBtn}
          <a class="nav-pill-btn pill-cyan" href="${newTabUrl}" target="_blank" rel="noopener noreferrer">↗ 새 탭에서 보기</a>
          <a class="nav-pill-btn pill-emerald" href="${encodeUrlPath(file.downloadUrl)}" download="${esc(file.name)}">⬇ 원본 다운로드</a>`
       : `${extBtn}
-         <span class="svc-pill svc-pdf" style="padding:0.3rem 0.75rem;">👁️ 열람 전용 (다운로드 비활성화)</span>`;
+         <span class="svc-pill svc-pdf" style="padding:0.3rem 0.75rem;">${isPdf ? "🔒 PDF 열람 전용 (다운로드 2027.01.01 오픈)" : "👁️ 열람 전용 (다운로드 비활성화)"}</span>`;
 
     return `
       <div class="viewer-toolbar">
@@ -552,7 +558,7 @@
       const pdfUrl = encodeUrlPath(file.previewUrl || file.downloadUrl);
       const embedFallback = pdfEmbedUrl(file.previewUrl || file.downloadUrl);
       return `
-        <div class="pdf-viewer-shell" data-pdf-url="${esc(pdfUrl)}" data-pdf-fallback="${esc(embedFallback)}" data-pdf-title="${esc(file.name)}">
+        <div class="pdf-viewer-shell" data-pdf-url="${esc(pdfUrl)}" data-pdf-fallback="${esc(embedFallback)}" data-pdf-title="${esc(file.name)}" oncontextmenu="return false;" ondragstart="return false;">
           <div class="pdf-controls-bar">
             <span class="pdf-page-status" data-pdf-status>📄 PDF 불러오는 중...</span>
             <div class="pdf-zoom-controls">
@@ -657,6 +663,9 @@
             viewport,
             transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
           };
+          if (window.pdfjsLib && window.pdfjsLib.AnnotationMode && typeof window.pdfjsLib.AnnotationMode.DISABLE !== "undefined") {
+            renderContext.annotationMode = window.pdfjsLib.AnnotationMode.DISABLE;
+          }
           const renderTask = page.render(renderContext);
           currentRenderTask = renderTask;
           try {
@@ -848,26 +857,38 @@
         return;
       }
       const rows = p.allFiles
-        .map((f) => `
+        .map((f) => {
+          const isPdfFile = String(f.ext || "").toLowerCase() === "pdf";
+          const dlCell = (isPdfFile && !isPdfDownloadAllowed())
+            ? `<span class="svc-pill svc-missing" style="padding:0.25rem 0.6rem;">🔒 2027.01.01 오픈</span>`
+            : `<a class="nav-pill-btn pill-emerald" href="${encodeUrlPath(f.downloadUrl)}" download="${esc(f.name)}">⬇ 다운로드</a>`;
+          return `
           <tr>
             <td><strong>${esc(f.relPath || f.name)}</strong></td>
             <td><span class="author-chip">${esc((f.ext || "file").toUpperCase())}</span></td>
             <td>${fmtBytes(f.sizeBytes)}</td>
             <td>${f.hostedOn === "releases" ? "GitHub Releases" : "GitHub Pages"}</td>
-            <td><a class="nav-pill-btn pill-emerald" href="${encodeUrlPath(f.downloadUrl)}" download="${esc(f.name)}">⬇ 다운로드</a></td>
-          </tr>`)
+            <td>${dlCell}</td>
+          </tr>`;
+        })
         .join("");
+
+      const zipBtnHtml = isPdfDownloadAllowed()
+        ? `<a class="btn-zip-dl" href="${encodeUrlPath(p.bundleZipUrl)}" download="bundle_${p.id}.zip">
+              📦 프로젝트 전체 ZIP 다운로드 (${fmtBytes(p.bundleZipBytes)})
+            </a>`
+        : `<button type="button" class="btn-zip-dl" style="opacity:0.65; cursor:not-allowed;" onclick="alert(${JSON.stringify(PDF_LOCK_ALERT_MSG)})">
+              🔒 전체 ZIP(PDF 포함) 2027.01.01 오픈
+            </button>`;
 
       body.innerHTML = `
         <div class="single-panel-scroll">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
             <div>
               <h3 style="margin:0; color:#ffffff; font-size:1rem;">📦 전체 파일 목록 (${p.allFiles.length}개)</h3>
-              <div style="font-size:0.78rem; color:#94a3b8;">모든 발표자료·영상·피드백 PDF·원천 데이터를 개별 또는 일괄 ZIP으로 다운로드할 수 있습니다.</div>
+              <div style="font-size:0.78rem; color:#94a3b8;">${isPdfDownloadAllowed() ? "모든 발표자료·영상·피드백 PDF·원천 데이터를 개별 또는 일괄 ZIP으로 다운로드할 수 있습니다." : "🔒 PDF 파일 및 PDF 포함 ZIP 번들 다운로드는 2027.01.01부터 가능합니다."}</div>
             </div>
-            <a class="btn-zip-dl" href="${encodeUrlPath(p.bundleZipUrl)}" download="bundle_${p.id}.zip">
-              📦 프로젝트 전체 ZIP 다운로드 (${fmtBytes(p.bundleZipBytes)})
-            </a>
+            ${zipBtnHtml}
           </div>
           <table class="dl-table">
             <thead>
@@ -902,7 +923,9 @@
           <td><strong>${esc(p.title)}</strong><div style="font-size:0.74rem; color:#94a3b8;">${esc(p.authors.join(", "))}</div></td>
           <td>${p.demoVideo.available ? '<span class="svc-pill svc-ok">제공</span>' : '<span class="svc-pill svc-missing">미제공</span>'}</td>
           <td>${p.allFiles.length}개</td>
-          <td><a class="nav-pill-btn pill-emerald" href="${encodeUrlPath(p.bundleZipUrl)}" download="bundle_${p.id}.zip">⬇ ZIP (${fmtBytes(p.bundleZipBytes)})</a></td>
+          <td>${isPdfDownloadAllowed()
+            ? `<a class="nav-pill-btn pill-emerald" href="${encodeUrlPath(p.bundleZipUrl)}" download="bundle_${p.id}.zip">⬇ ZIP (${fmtBytes(p.bundleZipBytes)})</a>`
+            : `<button type="button" class="nav-pill-btn" style="opacity:0.65; cursor:not-allowed;" onclick="alert(${JSON.stringify(PDF_LOCK_ALERT_MSG)})">🔒 2027.01.01 오픈</button>`}</td>
         </tr>`)
     ).join("");
 
@@ -1010,7 +1033,17 @@
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && $("detailModal").classList.contains("show")) closeModal();
+      if (!isPdfDownloadAllowed() && (e.ctrlKey || e.metaKey) && ["s", "p"].includes((e.key || "").toLowerCase())) {
+        e.preventDefault();
+        alert(PDF_LOCK_ALERT_MSG);
+      }
     });
+
+    if (!isPdfDownloadAllowed()) {
+      const styleEl = document.createElement("style");
+      styleEl.textContent = "@media print { body { display: none !important; } }";
+      document.head.appendChild(styleEl);
+    }
   }
 
   init().catch((err) => {
