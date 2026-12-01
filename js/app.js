@@ -11,8 +11,8 @@
   const STREAM_SHOWCASE_PDF_ENDPOINT = "https://us-central1-dmdg-live.cloudfunctions.net/streamShowcasePdf";
 
   let manifest = null;
-  let activeTrackId = "adv_cohort_2";
-  let activeTabId = "adv2_analysis";
+  let activeTrackId = "samsung_axi";
+  let activeTabId = "axi_final";
   let activeFilter = "all";
   let searchQuery = "";
   let currentProject = null;
@@ -72,7 +72,7 @@
 
   function getTrackTabs(trackId) {
     const tabs = manifest?.tabs || [];
-    const matched = tabs.filter((t) => (t.trackId || "adv_cohort_2") === trackId);
+    const matched = tabs.filter((t) => (t.trackId || "samsung_axi") === trackId);
     return matched.length ? matched : tabs;
   }
 
@@ -137,7 +137,7 @@
       if ($("kpiFilesLabel")) $("kpiFilesLabel").textContent = "다운로드 제공 파일";
     }
 
-    activeTrackId = manifest.defaultTrackId || "adv_cohort_2";
+    activeTrackId = manifest.defaultTrackId || "samsung_axi";
 
     const reqTrack = params.get("track");
     if (reqTrack && (manifest.tracks || []).some((tr) => tr.id === reqTrack)) {
@@ -935,7 +935,7 @@
     const rows = manifest.tabs.flatMap((t) =>
       t.projects.map((p) => `
         <tr>
-          <td><span class="author-chip">${esc(t.trackLabel || "심화 2기")}</span></td>
+          <td><span class="author-chip">${esc(t.trackLabel || "삼성 AXI")}</span></td>
           <td><span class="author-chip">${esc(t.tabBadge || t.label)}</span></td>
           <td><strong>${esc(p.title)}</strong><div style="font-size:0.74rem; color:#94a3b8;">${esc(p.authors.join(", "))}</div></td>
           <td>${p.demoVideo.available ? '<span class="svc-pill svc-ok">제공</span>' : '<span class="svc-pill svc-missing">미제공</span>'}</td>
